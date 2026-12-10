@@ -1,0 +1,14 @@
+{
+  "name": "leaderboard",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Tiny leaderboard API for HTML game artifacts (Node 24 + built-in SQLite, zero dependencies)",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning src/server.js",
+    "test": "node --disable-warning=ExperimentalWarning --test \"test/**/*.test.js\""
+  }
+}

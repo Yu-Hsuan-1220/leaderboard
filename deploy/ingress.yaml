@@ -1,0 +1,22 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: leaderboard
+  # annotations:
+  #   cert-manager.io/cluster-issuer: letsencrypt   # if you use cert-manager
+spec:
+  # ingressClassName: nginx                         # set to your cluster's class
+  rules:
+    - host: leaderboard.example.com                 # TODO: your hostname
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: leaderboard
+                port:
+                  name: http
+  # tls:
+  #   - hosts: [leaderboard.example.com]
+  #     secretName: leaderboard-tls

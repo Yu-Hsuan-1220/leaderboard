@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Leaderboard demo</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 520px; margin: 2rem auto; padding: 0 1rem; color: #222; }
+  fieldset { border: 1px solid #ddd; border-radius: 8px; margin-bottom: 1rem; }
+  input, select, button { font: inherit; padding: .3rem .5rem; }
+  table { width: 100%; border-collapse: collapse; }
+  td, th { text-align: left; padding: .25rem .5rem; border-bottom: 1px solid #eee; }
+  #msg { min-height: 1.4em; color: #b00; }
+  #top { font-weight: 600; }
+</style>
+</head>
+<body>
+<h1>Leaderboard demo</h1>
+<p>API: <input id="api" size="32" value="http://localhost:8080"> 遊戲 id: <input id="game" size="10" value="demo"></p>
+
+<fieldset>
+  <legend>玩家</legend>
+  <p>選既有名字：<select id="existing"><option value="">-- 選擇 --</option></select></p>
+  <p>或建立新帳號：<input id="newName" maxlength="20" placeholder="名字"> <button id="create">建立</button></p>
+  <p>目前玩家：<b id="current">（未選）</b></p>
+</fieldset>
+
+<fieldset>
+  <legend>送出分數</legend>
+  <p id="top"></p>
+  <input id="score" type="number" step="any" value="12.5"> <button id="submit">送出</button>
+</fieldset>
+
+<p id="msg"></p>
+<table><thead><tr><th>#</th><th>名字</th><th>分數</th></tr></thead><tbody id="board"></tbody></table>
+
+<script>
+// ===== Copy this block into a game artifact =====================================
+// Set the API base URL and game id; everything else is reusable.
+function createLeaderboard(apiBase, game) {
+  const g = `${apiBase}/api/games/${encodeURIComponent(game)}`;
+  async function req(url, opts = {}) {
+    const res = await fetch(url, {
+      ...opts,
+      headers: opts.body ? { 'Content-Type': 'application/json' } : undefined,
+    });
+    const data = res.status === 204 ? null : await res.json();
+    if (!res.ok) throw Object.assign(new Error(data?.message ?? res.statusText), { status: res.status, data });
+    return data;
+  }
+  return {
+    allPlayers:  ()            => req(`${apiBase}/api/players`),                 // ["Amy", ...]
+    register:    (name)        => req(`${apiBase}/api/players`, { method: 'POST', body: JSON.stringify({ name }) }),
+    leaderboard: (limit = 100) => req(`${g}/leaderboard?limit=${limit}`),        // [{rank,name,score}]
+    top:         ()            => req(`${g}/top`),                               // {name,score} | null
+    gamePlayers: ()            => req(`${g}/players`),                           // ["Amy", ...]
+    submit:      (name, score) => req(`${g}/scores`, { method: 'POST', body: JSON.stringify({ name, score }) }),
+  };
+}
+// =================================================================================
+
+const $ = (id) => document.getElementById(id);
+const lb = () => createLeaderboard($('api').value.replace(/\/$/, ''), $('game').value);
+let player = localStorage.getItem('lb.player') || '';
+
+function setPlayer(name) {
+  player = name;
+  localStorage.setItem('lb.player', name);
+  $('current').textContent = name || '（未選）';
+}
+
+function say(text, ok = false) {
+  $('msg').style.color = ok ? '#070' : '';
+  $('msg').textContent = text;
+}
+
+async function drawBoard() {
+  const [top, board] = await Promise.all([lb().top(), lb().leaderboard(20)]);
+  $('top').textContent = top ? `最高分：${top.name} ${top.score}` : '還沒有人玩過';
+  $('board').innerHTML = board.map((r) =>
+    `<tr><td>${r.rank}</td><td>${escapeHtml(r.name)}</td><td>${r.score}</td></tr>`).join('');
+}
+
+async function refresh() {
+  say('');
+  try {
+    const names = await lb().allPlayers();
+    $('existing').innerHTML = '<option value="">-- 選擇 --</option>' +
+      names.map((n) => `<option>${escapeHtml(n)}</option>`).join('');
+    $('existing').value = names.includes(player) ? player : '';
+    await drawBoard();
+  } catch (e) {
+    say(`連不到 API：${e.message}`);
+  }
+}
+
+function escapeHtml(s) {
+  return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+}
+
+$('existing').onchange = (e) => e.target.value && setPlayer(e.target.value);
+
+$('create').onclick = async () => {
+  try {
+    const p = await lb().register($('newName').value);
+    setPlayer(p.name);
+    $('newName').value = '';
+    refresh();
+  } catch (e) {
+    if (e.status === 409 && confirm(`「${e.data.name}」已存在，要直接使用這個名字嗎？`)) {
+      setPlayer(e.data.name);
+      refresh();
+    } else {
+      say(e.message);
+    }
+  }
+};
+
+$('submit').onclick = async () => {
+  if (!player) return say('請先選擇或建立玩家');
+  try {
+    const r = await lb().submit(player, Number($('score').value));
+    say(r.updated
+      ? `新紀錄！個人最高 ${r.best}，第 ${r.rank} 名${r.isTop ? '（全場第一！）' : ''}`
+      : `沒有超過個人最高 ${r.best}（目前第 ${r.rank} 名）`, true);
+    await drawBoard();
+  } catch (e) {
+    say(e.message);
+  }
+};
+
+$('api').onchange = $('game').onchange = refresh;
+setPlayer(player);
+refresh();
+</script>
+</body>
+</html>
